@@ -5,8 +5,14 @@ data class MediaOption(
     val width: Int,
     val height: Int,
     val size: Long = -1,
-    val isImage: Boolean = false
+    val isImage: Boolean = false,
+    val hls: Boolean = false,
+    val estimated: Boolean = false,
+    val segments: List<String> = emptyList(),
+    val initUrl: String? = null,
+    val duration: Double = 0.0
 ) {
+    val sizeLabel: String get() = fmtSize(size).let { if (it.isBlank()) "" else if (estimated) "~$it" else it }
     val quality: Int get() = if (isImage) 0 else (minOf(width, height).takeIf { it > 0 } ?: height)
     val label: String get() = if (isImage) "Image" else "${quality}p"
 }

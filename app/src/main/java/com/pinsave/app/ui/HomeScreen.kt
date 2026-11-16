@@ -134,6 +134,7 @@ private fun LinkCard(vm: MainViewModel, onPaste: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FilledTonalButton(
                     onClick = onPaste, shape = CircleShape,
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = cs.primaryContainer, contentColor = cs.onPrimaryContainer),
                     modifier = Modifier.height(52.dp).scale(if (vm.input.isEmpty()) ps else 1f)
                 ) {
                     Icon(painterResource(R.drawable.ic_paste), null, Modifier.size(20.dp))
@@ -281,7 +282,7 @@ private fun QualityChip(o: MediaOption, selected: Boolean, recommended: Boolean,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(o.label, color = fg, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-        Text(fmtSize(o.size).ifBlank { "—" }, color = fg.copy(alpha = 0.8f), fontSize = 12.sp)
+        Text(o.sizeLabel.ifBlank { "—" }, color = fg.copy(alpha = 0.8f), fontSize = 12.sp)
         if (recommended) Text("★ Best", color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     }
 }
@@ -296,7 +297,7 @@ private fun DownloadArea(vm: MainViewModel, dl: DlState, info: PinInfo) {
             is DlState.None, is DlState.Failed -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (d is DlState.Failed) Text(d.msg, color = cs.error, fontSize = 13.sp)
                 val o = vm.selected
-                val txt = if (vm.audioMode) "Download audio" else "Download ${o?.label ?: ""}${o?.size?.let { s -> if (s > 0) " · ${fmtSize(s)}" else "" } ?: ""}"
+                val txt = if (vm.audioMode) "Download audio" else "Download ${o?.label ?: ""}${o?.sizeLabel?.let { s -> if (s.isNotBlank()) " · $s" else "" } ?: ""}"
                 Button(onClick = { vm.startDownload() }, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(60.dp)) {
                     Icon(painterResource(R.drawable.ic_download), null); Spacer(Modifier.width(10.dp))
                     Text(txt, fontWeight = FontWeight.Bold, fontSize = 17.sp)
@@ -330,7 +331,7 @@ private fun DownloadArea(vm: MainViewModel, dl: DlState, info: PinInfo) {
                     Button(onClick = { Storage.open(ctx, d.path) }, shape = CircleShape, modifier = Modifier.weight(1f).height(52.dp)) {
                         Icon(painterResource(R.drawable.ic_play), null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)); Text("Open")
                     }
-                    FilledTonalButton(onClick = { Storage.share(ctx, d.path) }, shape = CircleShape, modifier = Modifier.weight(1f).height(52.dp)) {
+                    FilledTonalButton(onClick = { Storage.share(ctx, d.path) }, shape = CircleShape, colors = ButtonDefaults.filledTonalButtonColors(containerColor = cs.primaryContainer, contentColor = cs.onPrimaryContainer), modifier = Modifier.weight(1f).height(52.dp)) {
                         Icon(painterResource(R.drawable.ic_share), null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)); Text("Share")
                     }
                 }

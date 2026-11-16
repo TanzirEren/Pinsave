@@ -37,19 +37,22 @@ object Downloader {
         }
 
     private fun probe(url: String): Pair<Long, Boolean> {
-        val req = Request.Builder().url(url).header("User-Agent", PinResolver.UA).header("Range", "bytes=0-0").build()
-        client.newCall(req).execute().use { r ->
-            if (r.code == 206) {
-                val total = r.header("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: -1L
-                return total to (total > 0)
+        runCatching {
+            client.newCall(PinResolver.cdn(url).header("Range", "bytes=0-0").build()).execute().use { r ->
+                if (r.code == 206) {
+                    val total = r.header("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: -1L
+                    if (total > 0) return total to true
+                }
             }
-            if (!r.isSuccessful) throw IOException("Server returned HTTP ${r.code}")
+        }
+        client.newCall(PinResolver.cdn(url).build()).execute().use { r ->
+            if (!r.isSuccessful) throw IOException("Server refused the download (HTTP ${r.code})")
             return (r.header("Content-Length")?.toLongOrNull() ?: -1L) to false
         }
     }
 
     private suspend fun single(url: String, tmp: File, total: Long, onProgress: (Long, Long) -> Unit) {
-        val req = Request.Builder().url(url).header("User-Agent", PinResolver.UA).build()
+        val req = PinResolver.cdn(url).build()
         val call = client.newCall(req)
         val h = coroutineContext.job.invokeOnCompletion { if (it != null) call.cancel() }
         try {
@@ -93,7 +96,7 @@ object Downloader {
         var attempts = 0
         while (pos <= end) {
             try {
-                val req = Request.Builder().url(url).header("User-Agent", PinResolver.UA).header("Range", "bytes=$pos-$end").build()
+                val req = PinResolver.cdn(url).header("Range", "bytes=$pos-$end").build()
                 val call = client.newCall(req)
                 val h = coroutineContext.job.invokeOnCompletion { if (it != null) call.cancel() }
                 try {

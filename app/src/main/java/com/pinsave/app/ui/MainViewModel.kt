@@ -12,6 +12,7 @@ import com.pinsave.app.Notifier
 import com.pinsave.app.data.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import java.net.UnknownHostException
@@ -118,60 +119,110 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun friendly(e: Exception) = when (e) {
         is UnknownHostException -> "No internet connection"
         is java.net.SocketTimeoutException -> "Connection timed out. Try again."
+        is java.io.IOException -> "Network problem (${e.message ?: "connection lost"}). Tap Download to retry."
         else -> e.message ?: "Something went wrong"
     }
 
     // ---------- download ----------
+    private class NoAudioException : Exception("This video has no audio track")
+
+    private suspend fun retry(times: Int, block: suspend () -> Unit) {
+        var n = 0
+        while (true) {
+            try { block(); return }
+            catch (e: CancellationException) { throw e }
+            catch (e: java.io.IOException) { if (++n >= times) throw e; delay(700) }
+        }
+    }
+
+    private suspend fun fetchOne(info: PinInfo, opt: MediaOption, audio: Boolean, dir: File): File {
+        val ext = when {
+            opt.isImage -> when { opt.url.contains(".gif") -> "gif"; opt.url.contains(".png") -> "png"; else -> "jpg" }
+            audio -> "m4a"
+            else -> "mp4"
+        }
+        val finalFile = File(dir, "Pinsave_${info.id}_${if (audio) "audio" else opt.label}.$ext")
+        val work = if (audio) File(ctx.cacheDir, "tmp_${info.id}.mp4") else finalFile
+
+        var lastBytes = 0L; var lastT = System.nanoTime(); var speed = 0L
+        val cb: (Long, Long) -> Unit = { d, t ->
+            val now = System.nanoTime()
+            if (now - lastT >= 500_000_000L) {
+                val inst = ((d - lastBytes) * 1_000_000_000L / (now - lastT)).coerceAtLeast(0)
+                speed = if (speed == 0L) inst else (speed * 0.6 + inst * 0.4).toLong()
+                lastBytes = d; lastT = now
+            }
+            val p = if (t > 0) (d.toFloat() / t).coerceIn(0f, 1f) else 0f
+            dl = DlState.Running(p, d, t, speed)
+            Notifier.update(ctx, "Pinsave", "${(p * 100).toInt()}% · ${fmtSize(speed)}/s", (p * 100).toInt())
+        }
+
+        var out: File = work
+        retry(2) {
+            lastBytes = 0L; lastT = System.nanoTime(); speed = 0L
+            if (opt.hls) out = HlsDownloader.download(opt, work, settings.connections, ctx.cacheDir, cb)
+            else { Downloader.download(opt.url, work, settings.connections, cb); out = work }
+        }
+        if (audio) {
+            val ok = runCatching { AudioExtractor.extract(out, finalFile) }.getOrDefault(false)
+            out.delete()
+            if (!ok) { finalFile.delete(); throw NoAudioException() }
+            return finalFile
+        }
+        return out
+    }
+
     fun startDownload() {
         val info = (state as? UiState.Ready)?.info ?: return
         if (dl is DlState.Running) return
         if (!Storage.hasAccess(ctx)) { toast = "Allow storage access first to save into /Pin"; return }
 
+        val audio = audioMode
         val vids = info.options.filter { !it.isImage }
-        val opt = if (audioMode) (vids.minByOrNull { it.quality } ?: info.options.first())
-        else (selected ?: info.options.first())
+        val first = if (audio) (vids.minByOrNull { it.quality } ?: info.options.first()) else (selected ?: info.options.first())
+        // if the chosen quality fails, quietly try the others (closest quality first)
+        val rest = info.options.filter { it != first }.sortedBy { if (audio) it.quality else Math.abs(it.quality - first.quality) }
+        val candidates = listOf(first) + rest
         val dir = Storage.dir()
-        val ext = when {
-            opt.isImage -> when { opt.url.contains(".gif") -> "gif"; opt.url.contains(".png") -> "png"; else -> "jpg" }
-            audioMode -> "m4a"
-            else -> "mp4"
-        }
-        val name = "Pinsave_${info.id}_${if (audioMode) "audio" else opt.label}.$ext"
-        val finalFile = File(dir, name)
 
-        dl = DlState.Running(0f, 0, opt.size, 0)
+        dl = DlState.Running(0f, 0, first.size, 0)
         Notifier.start(ctx)
         dlJob = viewModelScope.launch {
             try {
-                val target = if (audioMode) File(ctx.cacheDir, "tmp_${info.id}.mp4") else finalFile
-                var lastBytes = 0L; var lastT = System.nanoTime(); var speed = 0L
-                Downloader.download(opt.url, target, settings.connections) { d, t ->
-                    val now = System.nanoTime()
-                    if (now - lastT >= 500_000_000L) {
-                        val inst = ((d - lastBytes) * 1_000_000_000L / (now - lastT))
-                        speed = if (speed == 0L) inst else (speed * 0.6 + inst * 0.4).toLong()
-                        lastBytes = d; lastT = now
+                var lastErr: Exception? = null
+                var result: File? = null
+                var usedLabel = ""
+                for ((idx, opt) in candidates.withIndex()) {
+                    try {
+                        result = fetchOne(info, opt, audio, dir)
+                        usedLabel = if (audio) "Audio" else opt.label
+                        break
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: NoAudioException) {
+                        lastErr = e; break
+                    } catch (e: Exception) {
+                        lastErr = e
+                        if (idx < candidates.lastIndex) {
+                            toast = "${opt.label} unavailable, trying ${candidates[idx + 1].label}…"
+                            dl = DlState.Running(0f, 0, candidates[idx + 1].size, 0)
+                        }
                     }
-                    val p = if (t > 0) (d.toFloat() / t).coerceIn(0f, 1f) else 0f
-                    dl = DlState.Running(p, d, t, speed)
-                    Notifier.update(ctx, "Pinsave", "${(p * 100).toInt()}% · ${fmtSize(speed)}/s", (p * 100).toInt())
                 }
-                if (audioMode) {
-                    val ok = AudioExtractor.extract(target, finalFile)
-                    target.delete()
-                    if (!ok) { finalFile.delete(); throw IllegalStateException("This video has no audio track") }
+                val f = result
+                if (f != null) {
+                    MediaScannerConnection.scanFile(ctx, arrayOf(f.path), null, null)
+                    history.add(0, HistoryItem(System.currentTimeMillis(), info.id, info.title, info.thumb, f.path,
+                        usedLabel, f.length(), audio, info.sourceUrl))
+                    store.saveHistory(history)
+                    dl = DlState.Done(f.path, audio)
+                    Notifier.done(ctx, "Saved to Pin", f.name)
+                } else {
+                    dl = DlState.Failed(friendly(lastErr ?: Exception("Download failed")))
                 }
-                MediaScannerConnection.scanFile(ctx, arrayOf(finalFile.path), null, null)
-                history.add(0, HistoryItem(System.currentTimeMillis(), info.id, info.title, info.thumb, finalFile.path,
-                    if (audioMode) "Audio" else opt.label, finalFile.length(), audioMode, info.sourceUrl))
-                store.saveHistory(history)
-                dl = DlState.Done(finalFile.path, audioMode)
-                Notifier.done(ctx, "Saved to Pin", name)
             } catch (e: CancellationException) {
                 dl = DlState.None
                 throw e
-            } catch (e: Exception) {
-                dl = DlState.Failed(friendly(e))
             } finally {
                 Notifier.stop(ctx)
             }
