@@ -1,0 +1,43 @@
+name: Build Pinsave APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+
+      - name: Prepare signing key
+        run: |
+          if [ ! -f signing/pinsave.jks ]; then
+            mkdir -p signing
+            keytool -genkeypair -v -keystore signing/pinsave.jks -storepass pinsave123 -keypass pinsave123 \
+              -alias pinsave -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=Pinsave, O=TENIx, C=BD"
+          fi
+
+      - name: Build release APK
+        env:
+          KEYSTORE_FILE: ${{ github.workspace }}/signing/pinsave.jks
+          KEYSTORE_PASSWORD: pinsave123
+          KEY_ALIAS: pinsave
+          KEY_PASSWORD: pinsave123
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pinsave-apk
+          path: app/build/outputs/apk/release/*.apk
