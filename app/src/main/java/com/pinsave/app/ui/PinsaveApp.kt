@@ -103,7 +103,7 @@ fun PinsaveApp(vm: MainViewModel) {
 
         if (vm.showLogin) InstaLoginScreen { c ->
             vm.showLogin = false
-            if (c != null) vm.setIgCookie(c)
+            if (c != null) vm.saveIgCookie(c)
         }
 
         GlassNavBar(

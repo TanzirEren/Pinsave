@@ -72,7 +72,7 @@ fun SettingsScreen(vm: MainViewModel, hasStorage: Boolean, onGrant: () -> Unit) 
                     Text("Optional. Log in with your own account to open posts Instagram blocks for guests.", fontSize = 12.sp, color = cs.onSurfaceVariant)
                 }
                 Spacer(Modifier.width(12.dp))
-                if (vm.igCookie != null) OutlinedButton(onClick = { vm.setIgCookie(null) }, shape = CircleShape) { Text("Log out") }
+                if (vm.igCookie != null) OutlinedButton(onClick = { vm.saveIgCookie(null) }, shape = CircleShape) { Text("Log out") }
                 else Button(onClick = { vm.showLogin = true }, shape = CircleShape) { Text("Log in") }
             }
         }

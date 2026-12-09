@@ -72,7 +72,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateSettings(s: AppSettings) { settings = s; store.saveSettings(s) }
 
-    fun setIgCookie(c: String?) {
+    fun saveIgCookie(c: String?) {
         igCookie = c; store.igCookie = c; cache.clear()
         if (c == null) runCatching { CookieManager.getInstance().removeAllCookies(null) }
         toast = if (c == null) "Logged out of Instagram" else "Instagram connected ✓"
