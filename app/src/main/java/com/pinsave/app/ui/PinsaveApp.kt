@@ -101,6 +101,11 @@ fun PinsaveApp(vm: MainViewModel) {
 
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp))
 
+        if (vm.showLogin) InstaLoginScreen { c ->
+            vm.showLogin = false
+            if (c != null) vm.setIgCookie(c)
+        }
+
         GlassNavBar(
             selected = vm.tab, onSelect = { vm.tab = it },
             layer = layer, contentOrigin = contentOrigin, bg = bg,

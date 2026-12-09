@@ -14,6 +14,7 @@ import okhttp3.Request
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.coroutineContext
 
@@ -80,12 +81,20 @@ object Downloader {
     private suspend fun multi(url: String, tmp: File, total: Long, conns: Int, onProgress: (Long, Long) -> Unit) = coroutineScope {
         RandomAccessFile(tmp, "rw").use { it.setLength(total) }
         val done = AtomicLong(0)
-        val part = total / conns
+        val chunk = maxOf(512L * 1024, total / (conns * 4))
+        val count = ((total + chunk - 1) / chunk).toInt()
+        val next = AtomicInteger(0)
         val ticker = launch { while (isActive) { onProgress(done.get(), total); delay(120) } }
-        (0 until conns).map { i ->
-            val s = i * part
-            val e = if (i == conns - 1) total - 1 else s + part - 1
-            async { fetchRange(url, tmp, s, e, done) }
+        // workers pull small chunks from a shared queue, so fast connections never sit idle
+        (0 until conns).map {
+            async {
+                while (true) {
+                    val i = next.getAndIncrement()
+                    if (i >= count) break
+                    val s = i * chunk
+                    fetchRange(url, tmp, s, minOf(total - 1, s + chunk - 1), done)
+                }
+            }
         }.awaitAll()
         ticker.cancel()
         onProgress(total, total)

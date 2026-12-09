@@ -16,11 +16,10 @@ data class DeviceProfile(val w: Int, val h: Int, val ramMb: Long, val network: S
         return t
     }
 
-    fun suggest(opts: List<MediaOption>): MediaOption? {
-        val v = opts.filter { !it.isImage }
-        if (v.isEmpty()) return opts.firstOrNull()
+    fun suggest(qs: List<Int>): Int? {
+        if (qs.isEmpty()) return null
         val t = target()
-        return v.filter { it.quality <= t }.maxByOrNull { it.quality } ?: v.minByOrNull { it.quality }
+        return qs.filter { it <= t }.maxOrNull() ?: qs.minOrNull()
     }
 
     val summary: String get() = "${w}×${h} · ${String.format("%.1f", ramMb / 1024.0)} GB RAM · $network"

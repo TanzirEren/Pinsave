@@ -15,13 +15,20 @@ class Store(ctx: Context) {
         instant = prefs.getBoolean("instant", false),
         connections = prefs.getInt("connections", 8),
         quality = prefs.getString("quality", "auto") ?: "auto",
-        theme = prefs.getString("theme", "system") ?: "system"
+        theme = prefs.getString("theme", "system") ?: "system",
+        wifiOnly = prefs.getBoolean("wifiOnly", false),
+        subfolders = prefs.getBoolean("subfolders", false)
     )
+
+    var igCookie: String?
+        get() = prefs.getString("igCookie", null)
+        set(v) { prefs.edit().putString("igCookie", v).apply() }
 
     fun saveSettings(s: AppSettings) {
         prefs.edit().putBoolean("autoPaste", s.autoPaste).putBoolean("autoFetch", s.autoFetch)
             .putBoolean("instant", s.instant).putInt("connections", s.connections)
-            .putString("quality", s.quality).putString("theme", s.theme).apply()
+            .putString("quality", s.quality).putString("theme", s.theme)
+            .putBoolean("wifiOnly", s.wifiOnly).putBoolean("subfolders", s.subfolders).apply()
     }
 
     fun loadHistory(): List<HistoryItem> = runCatching {
@@ -32,7 +39,8 @@ class Store(ctx: Context) {
             HistoryItem(
                 o.getLong("time"), o.optString("pinId"), o.optString("title"),
                 o.optString("thumb").ifBlank { null }, o.getString("path"), o.optString("label"),
-                o.optLong("size"), o.optBoolean("audio"), o.optString("sourceUrl")
+                o.optLong("size"), o.optBoolean("audio"), o.optString("sourceUrl"),
+                o.optString("platform", "pinterest")
             )
         }
     }.getOrDefault(emptyList())
@@ -42,7 +50,7 @@ class Store(ctx: Context) {
         list.forEach {
             a.put(JSONObject().put("time", it.time).put("pinId", it.pinId).put("title", it.title)
                 .put("thumb", it.thumb ?: "").put("path", it.path).put("label", it.label)
-                .put("size", it.size).put("audio", it.audio).put("sourceUrl", it.sourceUrl))
+                .put("size", it.size).put("audio", it.audio).put("sourceUrl", it.sourceUrl).put("platform", it.platform))
         }
         runCatching { file.writeText(a.toString()) }
     }
